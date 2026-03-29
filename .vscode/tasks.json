@@ -1,0 +1,65 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "type": "npm",
+      "script": "compile",
+      "group": "build",
+      "label": "npm: compile",
+      "detail": "Compile TypeScript extension source",
+      "problemMatcher": ["$tsc"],
+      "presentation": { "reveal": "silent" }
+    },
+    {
+      "type": "npm",
+      "script": "watch",
+      "group": "build",
+      "label": "npm: watch",
+      "detail": "Watch and compile TypeScript extension source",
+      "problemMatcher": ["$tsc-watch"],
+      "isBackground": true,
+      "presentation": { "reveal": "silent" }
+    },
+    {
+      "label": "DWT: Update all templates",
+      "type": "shell",
+      "command": "node dwt-update.js",
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "DWT: Update current file from template",
+      "type": "shell",
+      "command": "node dwt-update.js '${relativeFile}'",
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "group": "build",
+      "problemMatcher": []
+    },
+    {
+      "label": "DWT: Update specific template…",
+      "type": "shell",
+      "command": "node dwt-update.js '${input:templateFile}'",
+      "options": { "cwd": "${workspaceFolder}" },
+      "presentation": { "reveal": "always", "panel": "shared" },
+      "group": "build",
+      "problemMatcher": []
+    }
+  ],
+  "inputs": [
+    {
+      "id": "templateFile",
+      "type": "pickString",
+      "description": "Which template to apply?",
+      "options": [
+        "Templates/controlloGen3bs4.dwt",
+        "Templates/controlloGen3bs4.6.dwt",
+        "Templates/controlloGen3bs4jQ3.dwt",
+        "Templates/controlloGen3bs2.dwt",
+        "Templates/controlloGen4bs.dwt"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,88 @@
+{
+  "name": "dwt-templates",
+  "displayName": "DWT Templates",
+  "description": "Dreamweaver Template (.dwt) sync and scaffolding for VSCode",
+  "version": "0.1.0",
+  "publisher": "labdav",
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "homepage": "https://github.com/LDAV/vscode-dwt-templates#readme",
+  "bugs": "https://github.com/LDAV/vscode-dwt-templates/issues",
+  "repository": "https://github.com/LDAV/vscode-dwt-templates",
+  "license": "MIT",
+  "author": {
+    "name": "LDAV but mainly Claude"
+  },
+  "activationEvents": [
+    "workspaceContains:Templates/*.dwt",
+    "workspaceContains:Templates/*.dwt.php"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "dwt.updateAll",
+        "title": "DWT: Update All Templates"
+      },
+      {
+        "command": "dwt.updateCurrentFile",
+        "title": "DWT: Update Current File from Template"
+      },
+      {
+        "command": "dwt.updateTemplate",
+        "title": "DWT: Update Specific Template…"
+      },
+      {
+        "command": "dwt.changeTemplate",
+        "title": "DWT: Change Template…"
+      },
+      {
+        "command": "dwt.newFromTemplate",
+        "title": "DWT: New File from Template…"
+      },
+      {
+        "command": "dwt.openVisualEditor",
+        "title": "DWT: Open Visual Editor",
+        "icon": "$(open-preview)"
+      }
+    ],
+    "menus": {
+      "editor/context": [
+        {
+          "command": "dwt.updateCurrentFile",
+          "when": "resourceExtname == .php || resourceExtname == .html || resourceExtname == .htm",
+          "group": "dwt@1"
+        },
+        {
+          "command": "dwt.changeTemplate",
+          "when": "resourceExtname == .php || resourceExtname == .html || resourceExtname == .htm",
+          "group": "dwt@2"
+        }
+      ],
+      "editor/title": [
+        {
+          "command": "dwt.openVisualEditor",
+          "when": "resourceExtname == .php || resourceExtname == .html || resourceExtname == .htm",
+          "group": "navigation"
+        }
+      ],
+      "explorer/context": [
+        {
+          "command": "dwt.newFromTemplate",
+          "when": "explorerResourceIsFolder",
+          "group": "dwt@1"
+        }
+      ]
+    }
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "watch": "tsc -watch -p ./"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/vscode": "^1.85.0",
+    "typescript": "^5.3.0"
+  },
+  "icon": "img/dwt-template.png"
+}

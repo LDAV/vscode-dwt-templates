@@ -1,0 +1,27 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=1024">
+<link rel="stylesheet" href="/ajax/bootstrap/3.3.6g/css/bootstrap.min.css">
+<link href="/css/editV3bs2.css" rel="stylesheet" type="text/css">
+<link href="/ajax/jquery-ui-1.11.1/jquery-ui.min.css" rel="stylesheet" type="text/css">
+<link rel="stylesheet" href="/ajax/font-awesome/css/font-awesome.min.css">
+<!-- TemplateBeginEditable name="doctitle" -->
+<title>controllo</title>
+<!-- TemplateEndEditable -->
+<script src="//code.jquery.com/jquery-1.11.0.min.js" type="text/javascript"></script>
+<script src="//code.jquery.com/ui/1.11.1/jquery-ui.min.js" type="text/javascript"></script>
+<script src="/ajax/jquery-ui-1.11.1/jquery.ui.datepicker-it.js" type="text/javascript"></script>
+<script src="/ajax/bootstrap/3.3.6g/js/bootstrap.min.js" type="text/javascript"></script>
+<!-- TemplateBeginEditable name="head" --><!-- TemplateEndEditable -->
+</head>
+<body>
+<div id="box"><!-- TemplateBeginEditable name="Testo" -->
+	<h1>titolo</h1>
+	<p>Testo</p>
+	<p><a href="#">link</a></p>
+	<!-- TemplateEndEditable --> 
+</div>
+</body>
+</html>
