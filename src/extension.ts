@@ -2,6 +2,7 @@ import * as vscode from 'vscode';
 import * as path   from 'path';
 import * as fs     from 'fs';
 import { openVisualEditor } from './visualEditor';
+import { DwtRegionLockManager } from './regionLock';
 import {
   getTemplates,
   updateAllTemplates,
@@ -17,14 +18,17 @@ import {
 export function activate(context: vscode.ExtensionContext): void {
   const out = vscode.window.createOutputChannel('DWT Templates');
   context.subscriptions.push(out);
+  const lockManager = new DwtRegionLockManager();
+  context.subscriptions.push(lockManager);
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('dwt.updateAll',         () => cmdUpdateAll(out)),
-    vscode.commands.registerCommand('dwt.updateCurrentFile', () => cmdUpdateCurrentFile(out)),
-    vscode.commands.registerCommand('dwt.updateTemplate',    () => cmdUpdateTemplate(out)),
-    vscode.commands.registerCommand('dwt.changeTemplate',    () => cmdChangeTemplate(out)),
+    vscode.commands.registerCommand('dwt.updateAll',         () => cmdUpdateAll(out, lockManager)),
+    vscode.commands.registerCommand('dwt.updateCurrentFile', () => cmdUpdateCurrentFile(out, lockManager)),
+    vscode.commands.registerCommand('dwt.updateTemplate',    () => cmdUpdateTemplate(out, lockManager)),
+    vscode.commands.registerCommand('dwt.changeTemplate',    () => cmdChangeTemplate(out, lockManager)),
     vscode.commands.registerCommand('dwt.newFromTemplate',   (uri?: vscode.Uri) => cmdNewFromTemplate(uri)),
     vscode.commands.registerCommand('dwt.openVisualEditor',  () => cmdOpenVisualEditor(context)),
+    vscode.commands.registerCommand('dwt.toggleLock',        () => cmdToggleLock()),
   );
 }
 
@@ -90,32 +94,44 @@ async function pickTemplate(root: string): Promise<string | undefined> {
 
 // ── commands ──────────────────────────────────────────────────────────────────
 
-async function cmdUpdateAll(out: vscode.OutputChannel): Promise<void> {
+async function cmdUpdateAll(out: vscode.OutputChannel, lockManager: DwtRegionLockManager): Promise<void> {
   const root = workspaceRoot();
   if (!root) { vscode.window.showErrorMessage('No workspace folder open.'); return; }
 
-  await vscode.window.withProgress(
-    { location: vscode.ProgressLocation.Notification, title: 'DWT: updating all templates…', cancellable: false },
-    async () => {
-      const results = updateAllTemplates(root);
-      reportResults(out, results);
-    }
-  );
+  lockManager.beginExternalUpdate();
+
+  try {
+    await vscode.window.withProgress(
+      { location: vscode.ProgressLocation.Notification, title: 'DWT: updating all templates…', cancellable: false },
+      async () => {
+        const results = updateAllTemplates(root);
+        reportResults(out, results);
+      }
+    );
+  } finally {
+    lockManager.endExternalUpdate();
+  }
 }
 
-async function cmdUpdateCurrentFile(out: vscode.OutputChannel): Promise<void> {
+async function cmdUpdateCurrentFile(out: vscode.OutputChannel, lockManager: DwtRegionLockManager): Promise<void> {
   const root = workspaceRoot();
   if (!root) { vscode.window.showErrorMessage('No workspace folder open.'); return; }
 
   const editor = vscode.window.activeTextEditor;
   if (!editor) { vscode.window.showErrorMessage('No file is currently open.'); return; }
 
-  const filePath = editor.document.uri.fsPath;
-  const result   = updateFile(root, filePath);
-  reportResults(out, [result]);
+  lockManager.beginExternalUpdate();
+
+  try {
+    const filePath = editor.document.uri.fsPath;
+    const result   = updateFile(root, filePath);
+    reportResults(out, [result]);
+  } finally {
+    lockManager.endExternalUpdate();
+  }
 }
 
-async function cmdChangeTemplate(out: vscode.OutputChannel): Promise<void> {
+async function cmdChangeTemplate(out: vscode.OutputChannel, lockManager: DwtRegionLockManager): Promise<void> {
   const root = workspaceRoot();
   if (!root) { vscode.window.showErrorMessage('No workspace folder open.'); return; }
 
@@ -132,36 +148,48 @@ async function cmdChangeTemplate(out: vscode.OutputChannel): Promise<void> {
     await editor.document.save();
   }
 
-  const result = changeFileTemplate(root, filePath, templatePath);
-  reportResults(out, [result]);
+  lockManager.beginExternalUpdate();
 
-  if (result.status === 'updated') {
-    // Close and reopen the document so the editor shows the new content from disk
-    const uri = editor.document.uri;
-    await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
-    const doc = await vscode.workspace.openTextDocument(uri);
-    await vscode.window.showTextDocument(doc);
+  try {
+    const result = changeFileTemplate(root, filePath, templatePath);
+    reportResults(out, [result]);
+
+    if (result.status === 'updated') {
+      // Close and reopen the document so the editor shows the new content from disk
+      const uri = editor.document.uri;
+      await vscode.commands.executeCommand('workbench.action.closeActiveEditor');
+      const doc = await vscode.workspace.openTextDocument(uri);
+      await vscode.window.showTextDocument(doc);
+    }
+  } finally {
+    lockManager.endExternalUpdate();
   }
 }
 
-async function cmdUpdateTemplate(out: vscode.OutputChannel): Promise<void> {
+async function cmdUpdateTemplate(out: vscode.OutputChannel, lockManager: DwtRegionLockManager): Promise<void> {
   const root = workspaceRoot();
   if (!root) { vscode.window.showErrorMessage('No workspace folder open.'); return; }
 
   const templatePath = await pickTemplate(root);
   if (!templatePath) return;
 
-  await vscode.window.withProgress(
-    {
-      location: vscode.ProgressLocation.Notification,
-      title: `DWT: updating instances of ${path.basename(templatePath)}…`,
-      cancellable: false,
-    },
-    async () => {
-      const results = updateTemplate(root, templatePath);
-      reportResults(out, results);
-    }
-  );
+  lockManager.beginExternalUpdate();
+
+  try {
+    await vscode.window.withProgress(
+      {
+        location: vscode.ProgressLocation.Notification,
+        title: `DWT: updating instances of ${path.basename(templatePath)}…`,
+        cancellable: false,
+      },
+      async () => {
+        const results = updateTemplate(root, templatePath);
+        reportResults(out, results);
+      }
+    );
+  } finally {
+    lockManager.endExternalUpdate();
+  }
 }
 
 async function cmdNewFromTemplate(folderUri?: vscode.Uri): Promise<void> {
@@ -233,4 +261,19 @@ async function cmdOpenVisualEditor(context: vscode.ExtensionContext): Promise<vo
   if (!editor) { vscode.window.showErrorMessage('No file is currently open.'); return; }
 
   openVisualEditor(context, editor.document, root);
+}
+
+async function cmdToggleLock(): Promise<void> {
+  const config = vscode.workspace.getConfiguration();
+  const current = config.get<boolean>('dwt.lock.enabled', true);
+  const next = !current;
+
+  const hasWorkspace = (vscode.workspace.workspaceFolders?.length ?? 0) > 0;
+  const target = hasWorkspace
+    ? vscode.ConfigurationTarget.Workspace
+    : vscode.ConfigurationTarget.Global;
+
+  await config.update('dwt.lock.enabled', next, target);
+
+  vscode.window.showInformationMessage(`DWT lock ${next ? 'enabled' : 'disabled'}.`);
 }

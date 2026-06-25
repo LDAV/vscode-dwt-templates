@@ -23,6 +23,10 @@ interface RegionInfo {
   inHead:  boolean;
 }
 
+// Sentinel region name used when the file has no DWT markers and the whole
+// <body> is made editable as a single fallback region.
+const DWT_BODY_REGION = '__dwt_body__';
+
 // ── panel registry ────────────────────────────────────────────────────────────
 
 const openPanels = new Map<string, vscode.WebviewPanel>();
@@ -81,10 +85,9 @@ export function openVisualEditor(
       const restored = restorePHP(msg.content, phpMap);
       const fullText = document.getText();
 
-      const re = new RegExp(
-        `(<!-- InstanceBeginEditable name="${escRe(msg.region)}" -->)([\\s\\S]*?)(<!-- InstanceEndEditable -->)`,
-        'i'
-      );
+      const re = msg.region === DWT_BODY_REGION
+        ? /(<body(?:\s[^>]*)?>)([\s\S]*?)(<\/body>)/i
+        : editableRegionRe(msg.region, 'i');
       const match = re.exec(fullText);
       if (!match) return;
 
@@ -137,23 +140,23 @@ function buildWebviewHtml(
 
   // 4. Head regions: strip markers only (content stays in <head> for proper rendering)
   for (const r of regions.filter(r => r.inHead)) {
-    html = html.replace(
-      new RegExp(
-        `<!-- InstanceBeginEditable name="${escRe(r.name)}" -->([\\s\\S]*?)<!-- InstanceEndEditable -->`,
-        'i'
-      ),
-      '$1'
-    );
+    html = html.replace(editableRegionRe(r.name, 'i'), '$2');
   }
 
   // 5. Body regions: wrap in contenteditable container
   for (const r of regions.filter(r => !r.inHead)) {
     html = html.replace(
-      new RegExp(
-        `<!-- InstanceBeginEditable name="${escRe(r.name)}" -->([\\s\\S]*?)<!-- InstanceEndEditable -->`,
-        'i'
-      ),
-      `<div class="dwt-region" data-region="${r.name}" contenteditable="true">$1</div>`
+      editableRegionRe(r.name, 'i'),
+      `<div class="dwt-region" data-region="${r.name}" contenteditable="true">$2</div>`
+    );
+  }
+
+  // 5b. Fallback: when the file has no editable body region (e.g. a plain
+  //     PHP/HTML file with no DWT markers), make the whole <body> editable.
+  if (!regions.some(r => !r.inHead)) {
+    html = html.replace(
+      /(<body(?:\s[^>]*)?>)([\s\S]*?)(<\/body>)/i,
+      `$1<div class="dwt-region dwt-region--full" data-region="${DWT_BODY_REGION}" contenteditable="true">$2</div>$3`
     );
   }
 
@@ -176,7 +179,7 @@ function buildWebviewHtml(
   );
 
   // 8. Inject script before </body>
-  html = html.replace(/<\/body>/i, `${inlineScript(nonce)}\n</body>`);
+  html = html.replace(/<\/body>/i, `${inlineScript(nonce, workspaceRoot)}\n</body>`);
 
   return { html, phpMap };
 }
@@ -186,7 +189,7 @@ function buildWebviewHtml(
 function parseRegions(html: string): RegionInfo[] {
   const headEnd = html.search(/<\/head>/i);
   const regions: RegionInfo[] = [];
-  const re = /<!-- InstanceBeginEditable name="([^"]+)" -->([\s\S]*?)<!-- InstanceEndEditable -->/gi;
+  const re = /<!--\s*(?:Instance|Template)BeginEditable\s+name="([^"]+)"\s*-->([\s\S]*?)<!--\s*(?:Instance|Template)EndEditable\s*-->/gi;
   let m: RegExpExecArray | null;
   while ((m = re.exec(html)) !== null) {
     regions.push({
@@ -255,13 +258,31 @@ function inlineStyle(): string {
       background: rgba(0,0,0,.55); padding: 1px 5px;
       pointer-events: none; white-space: nowrap;
     }
+    .dwt-region--full::before { content: "page body"; }
   </style>`;
 }
 
-function inlineScript(nonce: string): string {
+function inlineScript(nonce: string, workspaceRoot: string): string {
+  const wsRoot = workspaceRoot.replace(/\\/g, '/');
   return `<script nonce="${nonce}">
   (function () {
     const vscode = acquireVsCodeApi();
+    const WS_ROOT = ${JSON.stringify(wsRoot)};
+
+    // Convert webview CDN URIs back to root-relative paths before saving.
+    // el.innerHTML contains the resolved webview URIs (e.g. https://file%2B.vscode-resource.vscode-cdn.net/...)
+    // We must revert them to the original relative paths (e.g. /img/foo.svg).
+    function revertWebviewUris(html) {
+      return html.replace(/(src|href|action)="([^"]+)"/gi, function(match, attr, val) {
+        // Match both https://file%2B.vscode-resource.vscode-cdn.net/... and file+.vscode-resource.vscode-cdn.net/...
+        var m = /^https?:\\/\\/[^\\/]*vscode-cdn\\.net(\\/[^"?#]*)/.exec(val);
+        if (!m) return match;
+        var absPath = decodeURIComponent(m[1]);
+        if (!absPath.startsWith(WS_ROOT)) return match;
+        var rel = '/' + absPath.slice(WS_ROOT.length).replace(/^\\//, '');
+        return attr + '="' + rel + '"';
+      });
+    }
 
     function debounce(fn, ms) {
       let t;
@@ -271,7 +292,7 @@ function inlineScript(nonce: string): string {
     // Body regions — contenteditable
     document.querySelectorAll('.dwt-region[contenteditable]').forEach(el => {
       el.addEventListener('input', debounce(() => {
-        vscode.postMessage({ type: 'change', region: el.dataset.region, content: el.innerHTML });
+        vscode.postMessage({ type: 'change', region: el.dataset.region, content: revertWebviewUris(el.innerHTML) });
       }, 600));
     });
 
@@ -283,4 +304,18 @@ function inlineScript(nonce: string): string {
 // ── utilities ─────────────────────────────────────────────────────────────────
 
 function escRe(s: string)   { return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
+
+/**
+ * Build a regex matching a single named editable region, for both Dreamweaver
+ * marker styles: InstanceBeginEditable/InstanceEndEditable (instance files) and
+ * TemplateBeginEditable/TemplateEndEditable (.dwt template files).
+ *
+ * Capture groups: 1 = opening marker, 2 = region content, 3 = closing marker.
+ */
+function editableRegionRe(name: string, flags: string): RegExp {
+  return new RegExp(
+    `(<!--\\s*(?:Instance|Template)BeginEditable\\s+name="${escRe(name)}"\\s*-->)([\\s\\S]*?)(<!--\\s*(?:Instance|Template)EndEditable\\s*-->)`,
+    flags
+  );
+}
 function makeNonce()        { return [...Array(32)].map(() => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789'[Math.random()*62|0]).join(''); }

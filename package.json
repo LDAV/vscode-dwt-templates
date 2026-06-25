@@ -2,7 +2,7 @@
   "name": "dwt-templates",
   "displayName": "DWT Templates",
   "description": "Dreamweaver Template (.dwt) sync and scaffolding for VSCode",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "publisher": "labdav",
   "engines": { "vscode": "^1.85.0" },
   "categories": ["Other"],
@@ -15,7 +15,9 @@
   },
   "activationEvents": [
     "workspaceContains:Templates/*.dwt",
-    "workspaceContains:Templates/*.dwt.php"
+    "workspaceContains:Templates/*.dwt.php",
+    "onLanguage:php",
+    "onLanguage:html"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -44,6 +46,11 @@
         "command": "dwt.openVisualEditor",
         "title": "DWT: Open Visual Editor",
         "icon": "$(open-preview)"
+      },
+      {
+        "command": "dwt.toggleLock",
+        "title": "DWT: Toggle Lock",
+        "icon": "$(shield)"
       }
     ],
     "menus": {
@@ -73,6 +80,16 @@
           "group": "dwt@1"
         }
       ]
+    },
+    "configuration": {
+      "title": "DWT Templates",
+      "properties": {
+        "dwt.lock.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Enable read-only locking outside InstanceBeginEditable regions in DWT instance files."
+        }
+      }
     }
   },
   "scripts": {
