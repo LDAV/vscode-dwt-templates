@@ -1,0 +1,8 @@
+node_modules/
+out/
+*.vsix
+.DS_Store
+Templates
+testTemplate.php
+testTemplate2.php
+testTemplate3.html

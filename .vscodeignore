@@ -1,0 +1,9 @@
+.vscode/**
+.gitignore
+src/**
+tsconfig.json
+out/**/*.map
+Templates/**
+testTemplate.php
+testTemplate2.php
+testTemplate3.html
