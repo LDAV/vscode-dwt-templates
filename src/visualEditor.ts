@@ -85,16 +85,35 @@ export function openVisualEditor(
       const restored = restorePHP(msg.content, phpMap);
       const fullText = document.getText();
 
-      const re = msg.region === DWT_BODY_REGION
-        ? /(<body(?:\s[^>]*)?>)([\s\S]*?)(<\/body>)/i
-        : editableRegionRe(msg.region, 'i');
-      const match = re.exec(fullText);
-      if (!match) return;
+      let start: number, end: number;
 
-      const edit  = new vscode.WorkspaceEdit();
-      const start = document.positionAt(match.index + match[1].length);
-      const end   = document.positionAt(match.index + match[1].length + match[2].length);
-      edit.replace(document.uri, new vscode.Range(start, end), restored);
+      if (msg.region === DWT_BODY_REGION) {
+        const bodyRe = /(<body(?:\s[^>]*)?>)([\s\S]*?)(<\/body>)/i;
+        const match  = bodyRe.exec(fullText);
+        if (match) {
+          start = match.index + match[1].length;
+          end   = start + match[2].length;
+        } else {
+          // Fragment with no literal <body> tag — the whole file (minus any
+          // PHP preamble before <!doctype>, mirroring buildWebviewHtml) is the
+          // editable region.
+          const doctypeIdx = fullText.search(/<!doctype\s+html/i);
+          start = doctypeIdx > 0 ? doctypeIdx : 0;
+          end   = fullText.length;
+        }
+      } else {
+        const match = editableRegionRe(msg.region, 'i').exec(fullText);
+        if (!match) return;
+        start = match.index + match[1].length;
+        end   = start + match[2].length;
+      }
+
+      const edit = new vscode.WorkspaceEdit();
+      edit.replace(
+        document.uri,
+        new vscode.Range(document.positionAt(start), document.positionAt(end)),
+        restored,
+      );
 
       ignoreDocChange = true;
       await vscode.workspace.applyEdit(edit);
@@ -122,10 +141,7 @@ function buildWebviewHtml(
   // 1. Escape PHP so it survives the HTML round-trip
   const { escaped, phpMap } = escapePHP(src);
 
-  // 2. Parse editable regions and whether they live in <head> or <body>
-  const regions = parseRegions(escaped);
-
-  // 3. Start building the rendered HTML from the escaped source
+  // 2. Start building the rendered HTML from the escaped source
   let html = escaped;
 
   // Strip PHP preamble (before <!doctype>) — it can't run in the webview and breaks HTML parsing
@@ -138,12 +154,21 @@ function buildWebviewHtml(
     .replace(/<!-- InstanceBegin template="[^"]*"[^>]*-->/gi, '')
     .replace(/<!-- InstanceEnd -->/gi, '');
 
-  // 4. Head regions: strip markers only (content stays in <head> for proper rendering)
+  // 3. Partial files (fragments with no <html>/<head>/<body> scaffold) would
+  //    otherwise silently fail every later step that anchors on a literal
+  //    <head> or <body> tag — synthesize them so the rest of the pipeline
+  //    (region wrapping, CSP injection, script injection) works uniformly.
+  html = ensureHtmlScaffold(html);
+
+  // 4. Parse editable regions and whether they live in <head> or <body>
+  const regions = parseRegions(html);
+
+  // 5. Head regions: strip markers only (content stays in <head> for proper rendering)
   for (const r of regions.filter(r => r.inHead)) {
     html = html.replace(editableRegionRe(r.name, 'i'), '$2');
   }
 
-  // 5. Body regions: wrap in contenteditable container
+  // 6. Body regions: wrap in contenteditable container
   for (const r of regions.filter(r => !r.inHead)) {
     html = html.replace(
       editableRegionRe(r.name, 'i'),
@@ -151,8 +176,9 @@ function buildWebviewHtml(
     );
   }
 
-  // 5b. Fallback: when the file has no editable body region (e.g. a plain
+  // 6b. Fallback: when the file has no editable body region (e.g. a plain
   //     PHP/HTML file with no DWT markers), make the whole <body> editable.
+  //     ensureHtmlScaffold() guarantees a <body> tag exists to match against.
   if (!regions.some(r => !r.inHead)) {
     html = html.replace(
       /(<body(?:\s[^>]*)?>)([\s\S]*?)(<\/body>)/i,
@@ -160,10 +186,10 @@ function buildWebviewHtml(
     );
   }
 
-  // 6. Rewrite local asset paths to webview URIs
+  // 7. Rewrite local asset paths to webview URIs
   html = rewritePaths(html, filePath, workspaceRoot, webview);
 
-  // 7. Inject CSP, style, and region label script into <head>
+  // 8. Inject CSP, style, and region label script into <head>
   const nonce = makeNonce();
   const csp   = [
     `default-src 'none'`,
@@ -178,10 +204,37 @@ function buildWebviewHtml(
     `$1<meta http-equiv="Content-Security-Policy" content="${csp}">\n${inlineStyle()}\n`
   );
 
-  // 8. Inject script before </body>
+  // 9. Inject script before </body>
   html = html.replace(/<\/body>/i, `${inlineScript(nonce, workspaceRoot)}\n</body>`);
 
   return { html, phpMap };
+}
+
+// ── scaffold synthesis ────────────────────────────────────────────────────────
+
+/**
+ * Guarantee a literal <head>…</head> and <body>…</body> exist in the markup.
+ * Partial files (fragments with no surrounding <html>/<head>/<body>) would
+ * otherwise make every later tag-anchored regex — region wrapping, CSP
+ * injection, script injection — silently no-op.
+ */
+function ensureHtmlScaffold(html: string): string {
+  const hasHead = /<head[^>]*>/i.test(html);
+  const hasBody = /<body[^>]*>/i.test(html);
+
+  if (!hasBody) {
+    html = hasHead
+      ? html.replace(/<\/head>/i, '</head>\n<body>') + '\n</body>'
+      : `<body>\n${html}\n</body>`;
+  }
+
+  if (!hasHead) {
+    html = /<body[^>]*>/i.test(html)
+      ? html.replace(/<body[^>]*>/i, m => `<head></head>\n${m}`)
+      : `<head></head>\n${html}`;
+  }
+
+  return html;
 }
 
 // ── region parser ─────────────────────────────────────────────────────────────
